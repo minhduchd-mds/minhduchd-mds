@@ -1,0 +1,95 @@
+name: Repository security
+on:
+  push:
+    branches: ['main']
+  pull_request:
+    branches: ['main']
+  workflow_dispatch:
+  schedule:
+    - cron: '52 18 * * 2'
+permissions:
+  contents: read
+concurrency:
+  group: repository-security-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  audit:
+    name: Scan dependencies, configuration and secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Inspect tracked sources without executing project scripts
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o scanner.tgz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  scanner.tgz" | sha256sum --check -
+          tar -xzf scanner.tgz trivy
+          ./trivy fs --quiet --disable-telemetry --skip-version-check --offline-scan \
+            --timeout 10m --scanners vuln,secret,misconfig --format json --output results.json \
+            --skip-dirs "$GITHUB_WORKSPACE/.git" "$GITHUB_WORKSPACE" 2>scan.log || {
+              echo "::error::Scanner or database unavailable. No clean result was recorded."
+              exit 2
+            }
+          python3 -I -S - <<'PY'
+          from collections import Counter
+          import json, os
+          with open("results.json") as stream:
+              report = json.load(stream)
+          severity = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]
+          fields = ["Vulnerabilities", "Misconfigurations", "Secrets"]
+          counts = {field: Counter() for field in fields}
+          for result in report.get("Results") or []:
+              for field in fields:
+                  for item in result.get(field) or []:
+                      if field == "Misconfigurations" and item.get("Status") not in (None, "FAIL"):
+                          continue
+                      level = item.get("Severity")
+                      counts[field][level if level in severity else "UNKNOWN"] += 1
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print("### Current tree · Trivy 0.77.0", file=out)
+              print("| Category | Critical | High | Medium | Low | Unknown |", file=out)
+              print("|---|---:|---:|---:|---:|---:|", file=out)
+              for field in fields:
+                  values = [counts[field][s] for s in severity]
+                  print(field, *values)
+                  print("|", field, "|", " | ".join(map(str, values)), "|", file=out)
+              print("\nCounts only. Review candidates privately. Full results are discarded.", file=out)
+          if sum(counts["Secrets"].values()) or any(c["HIGH"] + c["CRITICAL"] for c in counts.values()):
+              raise SystemExit("Review required. Check the redacted counts in the job summary.")
+          PY
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+      packages: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        language: [python, actions]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: /language:${{ matrix.language }}
