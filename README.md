@@ -10,7 +10,7 @@ I design interfaces and build working prototypes for creative tools, cross-devic
 
 | Project | What to explore | Source |
 | --- | --- | --- |
-| [Desygn AI](https://minhduchd-mds.github.io/desygn-ai/) | Inspect Figma frames and report design issues | [Repository](https://github.com/minhduchd-mds/desygn-ai) |
+
 | [DroidDesk](https://minhduchd-mds.github.io/droiddesk/) | Connect Android apps to Windows and macOS | [Repository](https://github.com/minhduchd-mds/DroidDesk) |
 | [CV Studio](https://minhduchd-mds.github.io/cv-studio/) | Reuse one profile across web portfolios and printable résumés | [Repository](https://github.com/minhduchd-mds/cv-template) |
 | [Hỷ Studio](https://minhduchd-mds.github.io/hy-studio/) | Edit an invitation and preview the mobile experience | [Repository](https://github.com/minhduchd-mds/Thi-p-m-i) |
